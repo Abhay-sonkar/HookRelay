@@ -1,0 +1,35 @@
+x-app: &app
+  build: .
+  environment:
+    DATABASE_URL: postgres://hookrelay:hookrelay@postgres:5432/hookrelay
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: hookrelay
+      POSTGRES_PASSWORD: hookrelay # local development only
+      POSTGRES_DB: hookrelay
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hookrelay -d hookrelay"]
+      interval: 3s
+      retries: 10
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  worker:
+    <<: *app
+    command: ["node", "dist/worker.js"]
+
+volumes:
+  pgdata:
