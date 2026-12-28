@@ -1,15 +1,16 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { findTenantId } from './auth.js';
+import { findApiKey } from './auth.js';
 
 export function tenantAuth(db: NodePgDatabase) {
-  const tenants = new WeakMap<FastifyRequest, string>();
+  const keys = new WeakMap<FastifyRequest, { id: string; tenantId: string }>();
   return {
     onRequest: async (request: FastifyRequest, reply: FastifyReply) => {
-      const tenantId = await findTenantId(db, request.headers.authorization);
-      if (!tenantId) return reply.code(401).send({ error: 'invalid_api_key' });
-      tenants.set(request, tenantId);
+      const key = await findApiKey(db, request.headers.authorization);
+      if (!key) return reply.code(401).send({ error: 'invalid_api_key' });
+      keys.set(request, key);
     },
-    tenantOf: (request: FastifyRequest) => tenants.get(request)!,
+    tenantOf: (request: FastifyRequest) => keys.get(request)!.tenantId,
+    keyIdOf: (request: FastifyRequest) => keys.get(request)!.id,
   };
 }

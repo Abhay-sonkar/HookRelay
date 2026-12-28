@@ -6,10 +6,11 @@ import { claim, deliver } from './workers/delivery.js';
 import { fanOut } from './workers/fanout.js';
 
 const env = loadEnv();
-const pool = createPool(env.DATABASE_URL);
+const pool = createPool(env.DATABASE_URL, env.DB_POOL_MAX);
 const db = drizzle(pool);
 const stop = new AbortController();
 const retry = {
+  allowPrivate: env.ALLOW_PRIVATE_DESTINATIONS,
   maxAttempts: env.DELIVERY_MAX_ATTEMPTS,
   baseMs: env.DELIVERY_RETRY_BASE_MS,
   capMs: env.DELIVERY_RETRY_CAP_MS,
@@ -19,24 +20,34 @@ const retry = {
 process.once('SIGTERM', () => stop.abort());
 process.once('SIGINT', () => stop.abort());
 
+// Repeats a step until shutdown, resting only when there is nothing to do
+async function loop(step: () => Promise<boolean>) {
+  while (!stop.signal.aborted) {
+    let busy = false;
+    try {
+      busy = await step();
+    } catch (err) {
+      console.error('worker error:', (err as Error).message);
+    }
+    if (!busy) await sleep(500, undefined, { signal: stop.signal }).catch(() => {});
+  }
+}
+
+async function deliverNext() {
+  const delivery = await claim(db);
+  if (!delivery) return false;
+  const result = await deliver(db, env.ENDPOINT_ENCRYPTION_KEY, delivery, retry);
+  console.log(`delivery ${delivery.id}: ${result}`);
+  return true;
+}
+
 console.log('worker started');
 
-while (!stop.signal.aborted) {
-  let busy = false;
-  try {
-    busy = (await fanOut(db)) > 0;
-    const delivery = await claim(db);
-    if (delivery) {
-      busy = true;
-      const result = await deliver(db, env.ENDPOINT_ENCRYPTION_KEY, delivery, retry);
-      console.log(`delivery ${delivery.id}: ${result}`);
-    }
-  } catch (err) {
-    console.error('worker error:', (err as Error).message);
-    busy = false;
-  }
-  if (!busy) await sleep(1000, undefined, { signal: stop.signal }).catch(() => {});
-}
+// One fan-out loop plus independent delivery slots: a slow receiver blocks only its slot
+await Promise.all([
+  loop(async () => (await fanOut(db)) > 0),
+  ...Array.from({ length: env.DELIVERY_CONCURRENCY }, () => loop(deliverNext)),
+]);
 
 await pool.end();
 console.log('worker stopped');

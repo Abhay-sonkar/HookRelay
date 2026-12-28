@@ -11,7 +11,7 @@ import { createReceiver } from '../../test-receiver/receiver.js';
 import { TEST_DATABASE_URL } from './db-url.js';
 
 const KEY = 'a'.repeat(64);
-const CONFIG = { maxAttempts: 3, baseMs: 0, capMs: 0, retryAfterCapMs: 3_600_000 };
+const CONFIG = { allowPrivate: true, maxAttempts: 3, baseMs: 0, capMs: 0, retryAfterCapMs: 3_600_000 };
 const pool = new pg.Pool({ connectionString: TEST_DATABASE_URL });
 const db = drizzle(pool);
 const servers: ReturnType<typeof createReceiver>[] = [];
@@ -121,5 +121,22 @@ describe('fan-out and delivery', () => {
     expect(await runOne()).toBe('retry_scheduled');
     expect(await runOne()).toBe('dead_lettered');
     expect(await db.select().from(s.deliveryAttempts)).toHaveLength(3);
+  });
+
+  it('does not follow a redirect', async () => {
+    await setup('302');
+    await fanOut(db);
+    expect(await runOne()).toBe('dead_lettered');
+  });
+
+  it('dead-letters a private destination without calling it', async () => {
+    let calls = 0;
+    await setup(() => { calls++; return '200'; });
+    await fanOut(db);
+    const claimed = (await claim(db))!;
+    expect(await deliver(db, KEY, claimed, { ...CONFIG, allowPrivate: false })).toBe('dead_lettered');
+    const [attempt] = await db.select().from(s.deliveryAttempts);
+    expect(attempt!.errorCode).toBe('BLOCKED_DESTINATION');
+    expect(calls).toBe(0);
   });
 });

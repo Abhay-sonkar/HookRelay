@@ -1,9 +1,9 @@
 import pg from 'pg';
 
-export function createPool(connectionString: string): pg.Pool {
+export function createPool(connectionString: string, max = 10): pg.Pool {
   const pool = new pg.Pool({
     connectionString,
-    max: 10,
+    max,
     connectionTimeoutMillis: 2000,
     idleTimeoutMillis: 30_000,
     query_timeout: 5000,

@@ -1,6 +1,6 @@
 # HookRelay
 
-A webhook delivery engine. Status: Phase 5 (retries, dead-letter and replay). No SSRF protection yet: do not deploy.. Delivery is not built yet.
+A webhook delivery engine. Status: Phase 7 (failure tests and load scripts). Previously Phase 6 (SSRF guard, endpoint and API key APIs). Not independently reviewed.. Delivery is not built yet.
 
 ## Run with Docker
     docker compose up --build
@@ -39,3 +39,8 @@ Add ENDPOINT_ENCRYPTION_KEY to .env first.
     GET  /api/v1/deliveries?limit=20&cursor=ID
     GET  /api/v1/deliveries/:id/attempts
     POST /api/v1/deliveries/:id/replay
+
+## Endpoints and keys (same Authorization header)
+    POST/GET /api/v1/endpoints        GET/PATCH /api/v1/endpoints/:id
+    POST/GET /api/v1/api-keys         DELETE /api/v1/api-keys/:id
+See docs/threat-model.md for what the SSRF guard does and does not cover.

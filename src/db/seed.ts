@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { generateApiKey } from '../modules/tenants/api-keys.js';
 import { loadEnv } from '../config/env.js';
 import { createPool } from './client.js';
 import { apiKeys, tenants } from './schema.js';
@@ -9,7 +9,7 @@ if (env.NODE_ENV === 'production') throw new Error('Seeding is for local develop
 
 const pool = createPool(env.DATABASE_URL);
 const db = drizzle(pool);
-const rawKey = `hr_live_${randomBytes(32).toString('hex')}`;
+const { rawKey, keyPrefix, keyHash } = generateApiKey();
 
 try {
   const seeded = await db.transaction(async (tx) => {
@@ -17,8 +17,8 @@ try {
     const [tenant] = await tx.insert(tenants).values({ name: 'Local tenant' }).returning();
     await tx.insert(apiKeys).values({
       tenantId: tenant!.id,
-      keyPrefix: rawKey.slice(0, 12),
-      keyHash: createHash('sha256').update(rawKey).digest('hex'),
+      keyPrefix,
+      keyHash,
     });
     return true;
   });

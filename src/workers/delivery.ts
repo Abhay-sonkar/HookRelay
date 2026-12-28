@@ -3,6 +3,8 @@ import { and, asc, eq, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { deliveries, deliveryAttempts, endpoints, events } from '../db/schema.js';
 import { classify, decide, type Result, type RetryConfig } from '../modules/deliveries/retry.js';
+import { postWebhook } from '../modules/security/http-client.js';
+import { isBlocked } from '../modules/security/ssrf.js';
 import { decryptSecret, sign } from '../modules/security/crypto.js';
 
 const after = (seconds: number) => sql`now() + make_interval(secs => ${seconds})`;
@@ -32,44 +34,41 @@ export function claim(db: NodePgDatabase) {
 
 type Claimed = NonNullable<Awaited<ReturnType<typeof claim>>>;
 
-async function send(db: NodePgDatabase, key: string, d: Claimed): Promise<Result> {
+async function send(
+  db: NodePgDatabase, key: string, d: Claimed, allowPrivate: boolean,
+): Promise<Result> {
   const [event] = await db.select().from(events).where(eq(events.id, d.eventId));
   const [endpoint] = await db.select().from(endpoints).where(eq(endpoints.id, d.endpointId));
   const body = JSON.stringify({
     id: event!.id, type: event!.eventType, occurredAt: event!.occurredAt, data: event!.payload,
   });
   const timestamp = Math.floor(Date.now() / 1000);
-  const response = await fetch(d.endpointUrl, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-hookrelay-delivery': d.id,
-      'x-hookrelay-timestamp': String(timestamp),
-      'x-hookrelay-signature': sign(decryptSecret(endpoint!.encryptedSecret, key), timestamp, body),
-    },
-    body,
-    redirect: 'manual',
-    signal: AbortSignal.timeout(d.timeoutMs),
-  });
-  await response.body?.cancel(); // we only need the status code
-  return { statusCode: response.status, retryAfter: response.headers.get('retry-after') };
+  return postWebhook(d.endpointUrl, {
+    'content-type': 'application/json',
+    'x-hookrelay-delivery': d.id,
+    'x-hookrelay-timestamp': String(timestamp),
+    'x-hookrelay-signature': sign(decryptSecret(endpoint!.encryptedSecret, key), timestamp, body),
+  }, body, d.timeoutMs, allowPrivate);
 }
 
-export async function deliver(db: NodePgDatabase, key: string, d: Claimed, config: RetryConfig) {
+export async function deliver(db: NodePgDatabase, key: string, d: Claimed,
+  config: RetryConfig & { allowPrivate: boolean },
+) {
   const startedAt = new Date();
   let result: Result = { statusCode: null, retryAfter: null };
   let errorCode: string | null = null;
   try {
-    result = await send(db, key, d);
+    result = await send(db, key, d, config.allowPrivate);
   } catch (err) {
-    errorCode = (err as Error).name === 'TimeoutError' ? 'timeout' : 'request_failed';
+    errorCode = isBlocked(err) ? 'BLOCKED_DESTINATION'
+      : (err as Error).name === 'TimeoutError' ? 'timeout' : 'request_failed';
   }
   const finishedAt = new Date();
   const { statusCode } = result;
   const attemptNumber = d.attemptsCount + 1;
-  const { status, delayMs } = decide(
-    result, d.runAttempts + 1, config, finishedAt.getTime(), Math.random(),
-  );
+  const { status, delayMs } = errorCode === 'BLOCKED_DESTINATION'
+    ? { status: 'dead_lettered' as const, delayMs: 0 } // never retried
+    : decide(result, d.runAttempts + 1, config, finishedAt.getTime(), Math.random());
 
   return db.transaction(async (tx) => {
     const updated = await tx.update(deliveries).set({

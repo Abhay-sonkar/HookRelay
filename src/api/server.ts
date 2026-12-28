@@ -4,8 +4,12 @@ import { createPool } from '../db/client.js';
 import { buildApp } from './app.js';
 
 const env = loadEnv();
-const pool = createPool(env.DATABASE_URL);
-const app = buildApp(() => pool.query('SELECT 1'), { logger: { level: env.LOG_LEVEL } }, drizzle(pool));
+const pool = createPool(env.DATABASE_URL, env.DB_POOL_MAX);
+const app = buildApp(() => pool.query('SELECT 1'), { logger: { level: env.LOG_LEVEL } }, drizzle(pool), {
+  encryptionKey: env.ENDPOINT_ENCRYPTION_KEY,
+  allowPrivate: env.ALLOW_PRIVATE_DESTINATIONS,
+  maxEndpoints: env.MAX_ENDPOINTS_PER_TENANT,
+}, env.METRICS_TOKEN);
 
 async function shutdown(signal: string) {
   app.log.info({ signal }, 'shutting down');
