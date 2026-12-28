@@ -1,6 +1,6 @@
 # HookRelay
 
-A webhook delivery engine. Status: Phase 1 (project skeleton and health checks). Delivery is not built yet.
+A webhook delivery engine. Status: Phase 2 (schema and migrations). Delivery is not built yet.
 
 ## Run with Docker
     docker compose up --build
@@ -16,3 +16,9 @@ A webhook delivery engine. Status: Phase 1 (project skeleton and health checks).
 ## Check
     npm run typecheck
     npm test
+
+## Database
+    docker compose up -d postgres
+    npm run db:migrate
+    npm run db:seed
+    npm run test:integration
