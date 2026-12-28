@@ -10,11 +10,12 @@ import { healthRoutes, type DbCheck } from './routes/health.js';
 export function buildApp(checkDb: DbCheck, options: FastifyServerOptions = {}, db?: NodePgDatabase,
   endpointConfig?: EndpointConfig,
   metricsToken?: string,
+  eventsPerMinute?: number,
 ) {
   const app = Fastify(options);
   healthRoutes(app, checkDb);
   if (db) {
-    eventRoutes(app, db);
+    eventRoutes(app, db, eventsPerMinute);
     deliveryRoutes(app, db);
     if (metricsToken) metricsRoutes(app, db, metricsToken);
     apiKeyRoutes(app, db);

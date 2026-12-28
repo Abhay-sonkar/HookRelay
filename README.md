@@ -17,7 +17,7 @@ flowchart LR
 - Retries with full jitter and Retry-After, then dead-letter and manual replay.
 
 ## Limits
-No rate limiting, no roles, no network egress firewall, no independent security review.
+Rate limiting is per API process. No roles, no network egress firewall, no independent security review.
 No ordering guarantee. Not run in production.
 
 ## Demo stack (local only)
@@ -25,6 +25,7 @@ Put ENDPOINT_ENCRYPTION_KEY (64 hex characters) in `.env`, then:
 
     docker compose -f docker-compose.full.yml up --build
 
-The API key is printed by the `setup` service. See [docs/development.md](docs/development.md),
+The API key is printed by the `setup` service. See [docs/architecture.md](docs/architecture.md), [docs/api.md](docs/api.md),
+[docs/development.md](docs/development.md),
 [docs/demo-script.md](docs/demo-script.md), [docs/threat-model.md](docs/threat-model.md)
 and [docs/benchmarks.md](docs/benchmarks.md).

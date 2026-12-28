@@ -1,11 +1,13 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { pino } from 'pino';
 import { loadEnv } from './config/env.js';
 import { createPool } from './db/client.js';
 import { claim, deliver } from './workers/delivery.js';
 import { fanOut } from './workers/fanout.js';
 
 const env = loadEnv();
+const log = pino({ level: env.LOG_LEVEL });
 const pool = createPool(env.DATABASE_URL, env.DB_POOL_MAX);
 const db = drizzle(pool);
 const stop = new AbortController();
@@ -27,7 +29,7 @@ async function loop(step: () => Promise<boolean>) {
     try {
       busy = await step();
     } catch (err) {
-      console.error('worker error:', (err as Error).message);
+      log.error({ err }, 'worker error');
     }
     if (!busy) await sleep(500, undefined, { signal: stop.signal }).catch(() => {});
   }
@@ -37,11 +39,17 @@ async function deliverNext() {
   const delivery = await claim(db);
   if (!delivery) return false;
   const result = await deliver(db, env.ENDPOINT_ENCRYPTION_KEY, delivery, retry);
-  console.log(`delivery ${delivery.id}: ${result}`);
+  log.info({
+    tenant_id: delivery.tenantId,
+    event_id: delivery.eventId,
+    delivery_id: delivery.id,
+    attempt_number: delivery.attemptsCount + 1,
+    result,
+  }, 'delivery attempt finished');
   return true;
 }
 
-console.log('worker started');
+log.info('worker started');
 
 // One fan-out loop plus independent delivery slots: a slow receiver blocks only its slot
 await Promise.all([
@@ -50,4 +58,4 @@ await Promise.all([
 ]);
 
 await pool.end();
-console.log('worker stopped');
+log.info('worker stopped');

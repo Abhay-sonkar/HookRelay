@@ -9,7 +9,7 @@ const app = buildApp(() => pool.query('SELECT 1'), { logger: { level: env.LOG_LE
   encryptionKey: env.ENDPOINT_ENCRYPTION_KEY,
   allowPrivate: env.ALLOW_PRIVATE_DESTINATIONS,
   maxEndpoints: env.MAX_ENDPOINTS_PER_TENANT,
-}, env.METRICS_TOKEN);
+}, env.METRICS_TOKEN, env.RATE_LIMIT_PER_MINUTE);
 
 async function shutdown(signal: string) {
   app.log.info({ signal }, 'shutting down');

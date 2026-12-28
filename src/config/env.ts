@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const schema = z.object({
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(600),
   DELIVERY_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(1),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   METRICS_TOKEN: z.string().min(16).or(z.literal('').transform(() => undefined)).optional(),

@@ -10,5 +10,5 @@
 - No network egress firewall; these are application checks only.
 - IP range list is best effort and not independently reviewed.
 - A public proxy or service that forwards to internal hosts is not detected.
-- No rate limiting. All API keys of a tenant have full rights.
+- Only event ingestion is rate limited, in process memory. All API keys of a tenant have full rights.
 - ALLOW_PRIVATE_DESTINATIONS=true disables the guard (refused when NODE_ENV=production).

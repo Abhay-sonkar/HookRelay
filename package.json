@@ -18,21 +18,26 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "db:seed:endpoint": "tsx --env-file=.env src/db/seed-endpoint.ts",
     "receiver": "tsx test-receiver/start.ts",
-    "test:failure": "vitest run --config vitest.failure.config.ts"
+    "test:failure": "vitest run --config vitest.failure.config.ts",
+    "lint": "eslint ."
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "pg": "^8.23.1",
+    "pino": "^10.4.0",
     "undici": "^7.30.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
+    "eslint": "^9.39.5",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^3.2.7"
   }
 }
