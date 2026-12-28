@@ -1,6 +1,6 @@
 # HookRelay
 
-A webhook delivery engine. Status: Phase 3 (event ingestion). Delivery is not built yet.
+A webhook delivery engine. Status: Phase 4 (fan-out and signed delivery). No SSRF protection yet: do not deploy.. Delivery is not built yet.
 
 ## Run with Docker
     docker compose up --build
@@ -25,3 +25,12 @@ A webhook delivery engine. Status: Phase 3 (event ingestion). Delivery is not bu
 
 ## Send an event (PowerShell)
     curl.exe -i http://localhost:3000/api/v1/events -H "Authorization: Bearer YOUR_KEY" -H "Idempotency-Key: order-1" -H "Content-Type: application/json" --data-binary "@examples/event.json"
+
+## Delivery demo (four terminals)
+Add ENDPOINT_ENCRYPTION_KEY to .env first.
+
+    npm run db:seed:endpoint          # copy the secret
+    npm run receiver -- SECRET 200    # terminal 1
+    npm run dev:api                   # terminal 2
+    npm run dev:worker                # terminal 3
+    # terminal 4: send an event with a NEW Idempotency-Key
