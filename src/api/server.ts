@@ -1,10 +1,11 @@
+import { drizzle } from 'drizzle-orm/node-postgres';
 import { loadEnv } from '../config/env.js';
 import { createPool } from '../db/client.js';
 import { buildApp } from './app.js';
 
 const env = loadEnv();
 const pool = createPool(env.DATABASE_URL);
-const app = buildApp(() => pool.query('SELECT 1'), { logger: { level: env.LOG_LEVEL } });
+const app = buildApp(() => pool.query('SELECT 1'), { logger: { level: env.LOG_LEVEL } }, drizzle(pool));
 
 async function shutdown(signal: string) {
   app.log.info({ signal }, 'shutting down');
