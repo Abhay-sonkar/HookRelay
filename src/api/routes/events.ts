@@ -1,19 +1,15 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { FastifyInstance } from 'fastify';
 import { eventBody, ingestEvent } from '../../modules/events/ingest.js';
-import { findTenantId } from '../../modules/tenants/auth.js';
+import { tenantAuth } from '../../modules/tenants/require-tenant.js';
 
 export function eventRoutes(app: FastifyInstance, db: NodePgDatabase) {
-  const tenants = new WeakMap<object, string>();
+  const { onRequest, tenantOf } = tenantAuth(db);
 
   app.post('/api/v1/events', {
     bodyLimit: 256 * 1024,
     // Runs before the body is read, so strangers cannot make us parse anything
-    onRequest: async (request, reply) => {
-      const tenantId = await findTenantId(db, request.headers.authorization);
-      if (!tenantId) return reply.code(401).send({ error: 'invalid_api_key' });
-      tenants.set(request, tenantId);
-    },
+    onRequest,
   }, async (request, reply) => {
     const key = request.headers['idempotency-key'];
     if (typeof key !== 'string' || key.length < 1 || key.length > 255) {
@@ -24,7 +20,7 @@ export function eventRoutes(app: FastifyInstance, db: NodePgDatabase) {
       return reply.code(422).send({ error: 'invalid_body', issues: body.error.issues });
     }
 
-    const result = await ingestEvent(db, tenants.get(request)!, key, body.data);
+    const result = await ingestEvent(db, tenantOf(request), key, body.data);
     if (result.kind === 'conflict') {
       return reply.code(409).send({ error: 'idempotency_key_reused' });
     }

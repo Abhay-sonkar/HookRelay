@@ -81,6 +81,7 @@ export const deliveries = pgTable('deliveries', {
   status: text('status').notNull().default('queued'),
   nextAttemptAt: tz('next_attempt_at').notNull().defaultNow(),
   attemptsCount: integer('attempts_count').notNull().default(0),
+  runAttempts: integer('run_attempts').notNull().default(0), // resets on replay
   lockedUntil: tz('locked_until'),
   lockToken: uuid('lock_token'),
   endpointUrl: text('endpoint_url').notNull(), // snapshot at fan-out time

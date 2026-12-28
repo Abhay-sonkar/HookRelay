@@ -2,10 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { deliveries, deliveryAttempts, endpoints, events } from '../db/schema.js';
+import { classify, decide, type Result, type RetryConfig } from '../modules/deliveries/retry.js';
 import { decryptSecret, sign } from '../modules/security/crypto.js';
-
-export const MAX_ATTEMPTS = 5;
-export const RETRY_SECONDS = 30; // placeholder until backoff is added
 
 const after = (seconds: number) => sql`now() + make_interval(secs => ${seconds})`;
 
@@ -34,7 +32,7 @@ export function claim(db: NodePgDatabase) {
 
 type Claimed = NonNullable<Awaited<ReturnType<typeof claim>>>;
 
-async function send(db: NodePgDatabase, key: string, d: Claimed) {
+async function send(db: NodePgDatabase, key: string, d: Claimed): Promise<Result> {
   const [event] = await db.select().from(events).where(eq(events.id, d.eventId));
   const [endpoint] = await db.select().from(endpoints).where(eq(endpoints.id, d.endpointId));
   const body = JSON.stringify({
@@ -54,28 +52,31 @@ async function send(db: NodePgDatabase, key: string, d: Claimed) {
     signal: AbortSignal.timeout(d.timeoutMs),
   });
   await response.body?.cancel(); // we only need the status code
-  return response.status;
+  return { statusCode: response.status, retryAfter: response.headers.get('retry-after') };
 }
 
-export async function deliver(db: NodePgDatabase, key: string, d: Claimed) {
+export async function deliver(db: NodePgDatabase, key: string, d: Claimed, config: RetryConfig) {
   const startedAt = new Date();
-  let statusCode: number | null = null;
+  let result: Result = { statusCode: null, retryAfter: null };
   let errorCode: string | null = null;
   try {
-    statusCode = await send(db, key, d);
+    result = await send(db, key, d);
   } catch (err) {
     errorCode = (err as Error).name === 'TimeoutError' ? 'timeout' : 'request_failed';
   }
   const finishedAt = new Date();
-  const ok = statusCode !== null && statusCode >= 200 && statusCode < 300;
+  const { statusCode } = result;
   const attemptNumber = d.attemptsCount + 1;
-  const status = ok ? 'delivered' : attemptNumber >= MAX_ATTEMPTS ? 'dead_lettered' : 'retry_scheduled';
+  const { status, delayMs } = decide(
+    result, d.runAttempts + 1, config, finishedAt.getTime(), Math.random(),
+  );
 
   return db.transaction(async (tx) => {
     const updated = await tx.update(deliveries).set({
       status,
       attemptsCount: attemptNumber,
-      nextAttemptAt: status === 'retry_scheduled' ? after(RETRY_SECONDS) : sql`now()`,
+      runAttempts: d.runAttempts + 1,
+      nextAttemptAt: after(delayMs / 1000),
       lockToken: null,
       lockedUntil: null,
       updatedAt: sql`now()`,
@@ -86,7 +87,7 @@ export async function deliver(db: NodePgDatabase, key: string, d: Claimed) {
     await tx.insert(deliveryAttempts).values({
       deliveryId: d.id, attemptNumber, startedAt, finishedAt, statusCode, errorCode,
       durationMs: finishedAt.getTime() - startedAt.getTime(),
-      outcome: ok ? 'success' : 'failure',
+      outcome: classify(statusCode) === 'success' ? 'success' : 'failure',
     });
     return status;
   });

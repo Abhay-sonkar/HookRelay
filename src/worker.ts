@@ -9,6 +9,12 @@ const env = loadEnv();
 const pool = createPool(env.DATABASE_URL);
 const db = drizzle(pool);
 const stop = new AbortController();
+const retry = {
+  maxAttempts: env.DELIVERY_MAX_ATTEMPTS,
+  baseMs: env.DELIVERY_RETRY_BASE_MS,
+  capMs: env.DELIVERY_RETRY_CAP_MS,
+  retryAfterCapMs: env.DELIVERY_RETRY_AFTER_CAP_MS,
+};
 
 process.once('SIGTERM', () => stop.abort());
 process.once('SIGINT', () => stop.abort());
@@ -22,7 +28,7 @@ while (!stop.signal.aborted) {
     const delivery = await claim(db);
     if (delivery) {
       busy = true;
-      const result = await deliver(db, env.ENDPOINT_ENCRYPTION_KEY, delivery);
+      const result = await deliver(db, env.ENDPOINT_ENCRYPTION_KEY, delivery, retry);
       console.log(`delivery ${delivery.id}: ${result}`);
     }
   } catch (err) {

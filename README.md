@@ -1,6 +1,6 @@
 # HookRelay
 
-A webhook delivery engine. Status: Phase 4 (fan-out and signed delivery). No SSRF protection yet: do not deploy.. Delivery is not built yet.
+A webhook delivery engine. Status: Phase 5 (retries, dead-letter and replay). No SSRF protection yet: do not deploy.. Delivery is not built yet.
 
 ## Run with Docker
     docker compose up --build
@@ -34,3 +34,8 @@ Add ENDPOINT_ENCRYPTION_KEY to .env first.
     npm run dev:api                   # terminal 2
     npm run dev:worker                # terminal 3
     # terminal 4: send an event with a NEW Idempotency-Key
+
+## Deliveries API (same Authorization header)
+    GET  /api/v1/deliveries?limit=20&cursor=ID
+    GET  /api/v1/deliveries/:id/attempts
+    POST /api/v1/deliveries/:id/replay

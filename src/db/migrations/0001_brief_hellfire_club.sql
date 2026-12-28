@@ -1,0 +1,1 @@
+ALTER TABLE "deliveries" ADD COLUMN "run_attempts" integer DEFAULT 0 NOT NULL;

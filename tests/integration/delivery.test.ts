@@ -11,6 +11,7 @@ import { createReceiver } from '../../test-receiver/receiver.js';
 import { TEST_DATABASE_URL } from './db-url.js';
 
 const KEY = 'a'.repeat(64);
+const CONFIG = { maxAttempts: 3, baseMs: 0, capMs: 0, retryAfterCapMs: 3_600_000 };
 const pool = new pg.Pool({ connectionString: TEST_DATABASE_URL });
 const db = drizzle(pool);
 const servers: ReturnType<typeof createReceiver>[] = [];
@@ -21,7 +22,7 @@ afterAll(async () => {
   await pool.end();
 });
 
-async function setup(mode: string, eventTypes: string[] = []) {
+async function setup(mode: string | (() => string), eventTypes: string[] = []) {
   const server = createReceiver('secret', mode);
   servers.push(server);
   await new Promise<void>((done) => server.listen(0, done));
@@ -42,7 +43,7 @@ async function setup(mode: string, eventTypes: string[] = []) {
 }
 
 const all = () => db.select().from(s.deliveries);
-const runOne = async () => deliver(db, KEY, (await claim(db))!);
+const runOne = async () => deliver(db, KEY, (await claim(db))!, CONFIG);
 
 describe('fan-out and delivery', () => {
   it('creates one delivery even with two fan-outs at once', async () => {
@@ -82,7 +83,43 @@ describe('fan-out and delivery', () => {
     const old = (await claim(db))!;
     await pool.query("UPDATE deliveries SET locked_until = now() - interval '1 second'");
     const fresh = (await claim(db))!;
-    expect(await deliver(db, KEY, old)).toBe('stale');
-    expect(await deliver(db, KEY, fresh)).toBe('delivered');
+    expect(await deliver(db, KEY, old, CONFIG)).toBe('stale');
+    expect(await deliver(db, KEY, fresh, CONFIG)).toBe('delivered');
+  });
+
+  it('recovers from 500 then 200 and keeps both attempts', async () => {
+    let mode = '500';
+    await setup(() => mode);
+    await fanOut(db);
+    expect(await runOne()).toBe('retry_scheduled');
+    mode = '200';
+    expect(await runOne()).toBe('delivered');
+    expect(await db.select().from(s.deliveryAttempts)).toHaveLength(2);
+  });
+
+  it('waits as long as Retry-After asks', async () => {
+    await setup('429');
+    await fanOut(db);
+    await runOne();
+    // Measured inside Postgres, so clock differences do not matter
+    const { rows } = await pool.query(
+      'SELECT EXTRACT(EPOCH FROM next_attempt_at - updated_at)::int AS wait FROM deliveries');
+    expect(rows[0].wait).toBe(120);
+  });
+
+  it('dead-letters a 400 at once', async () => {
+    await setup('400');
+    await fanOut(db);
+    expect(await runOne()).toBe('dead_lettered');
+    expect(await claim(db)).toBeNull();
+  });
+
+  it('dead-letters when the retry budget is used up', async () => {
+    await setup('500');
+    await fanOut(db);
+    expect(await runOne()).toBe('retry_scheduled');
+    expect(await runOne()).toBe('retry_scheduled');
+    expect(await runOne()).toBe('dead_lettered');
+    expect(await db.select().from(s.deliveryAttempts)).toHaveLength(3);
   });
 });
