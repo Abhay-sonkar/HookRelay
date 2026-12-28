@@ -25,7 +25,7 @@ export function createReceiver(secret: string, mode: string | (() => string), lo
       const headers: Record<string, string> = {};
       if (status === 429) headers['retry-after'] = '120';
       if (status === 302) headers.location = 'http://169.254.169.254/';
-      setTimeout(() => res.writeHead(status, headers).end(), current === 'slow' ? 3000 : 0);
+      setTimeout(() => res.writeHead(status, headers).end(`receiver replied ${status}`), current === 'slow' ? 3000 : 0);
     });
   });
 }

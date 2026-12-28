@@ -1,0 +1,40 @@
+# Local demo only. Private destinations are allowed: never run this on a public host.
+name: hookrelay-demo
+
+x-app: &app
+  build: .
+  environment:
+    NODE_ENV: development
+    DATABASE_URL: postgres://hookrelay:hookrelay@postgres:5432/hookrelay
+    ENDPOINT_ENCRYPTION_KEY: ${ENDPOINT_ENCRYPTION_KEY:?put ENDPOINT_ENCRYPTION_KEY in .env}
+    ALLOW_PRIVATE_DESTINATIONS: "true"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: hookrelay
+      POSTGRES_PASSWORD: hookrelay
+      POSTGRES_DB: hookrelay
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hookrelay -d hookrelay"]
+      interval: 3s
+      retries: 10
+  setup:
+    <<: *app
+    command: ["sh", "-c", "node dist/db/migrate.js && node dist/db/seed-demo.js"]
+    depends_on:
+      postgres: { condition: service_healthy }
+  api:
+    <<: *app
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      setup: { condition: service_completed_successfully }
+  worker:
+    <<: *app
+    command: ["node", "dist/worker.js"]
+    depends_on:
+      setup: { condition: service_completed_successfully }
+  receiver:
+    build: { context: ., target: build }
+    command: ["npx", "tsx", "test-receiver/start.ts", "whsec_demo_only", "${RECEIVER_MODE:-200}"]

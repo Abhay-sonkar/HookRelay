@@ -5,7 +5,7 @@ export type RetryConfig = {
   retryAfterCapMs: number;
 };
 
-export type Result = { statusCode: number | null; retryAfter: string | null };
+export type Result = { statusCode: number | null; retryAfter: string | null; excerpt?: string };
 
 // No status code means a timeout or network error, which is worth retrying
 export function classify(statusCode: number | null): 'success' | 'retry' | 'fail' {

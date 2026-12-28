@@ -1,0 +1,8 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #0f1216; color: #e6e9ee; }
+body { max-width: 900px; margin: 0 auto; padding: 24px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid #2a3039; }
+input, select, button { font: inherit; padding: 6px 10px; margin-right: 8px; }
+button.link { background: none; border: 0; color: #7db4ff; cursor: pointer; padding: 0; }
+pre { background: #181d24; padding: 8px; white-space: pre-wrap; word-break: break-all; }
+.delivered { color: #5fd38a; } .dead_lettered { color: #ff7b72; } .retry_scheduled { color: #e8c15a; }

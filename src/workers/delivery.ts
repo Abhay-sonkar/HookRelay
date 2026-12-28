@@ -85,6 +85,7 @@ export async function deliver(db: NodePgDatabase, key: string, d: Claimed,
 
     await tx.insert(deliveryAttempts).values({
       deliveryId: d.id, attemptNumber, startedAt, finishedAt, statusCode, errorCode,
+      responseExcerpt: result.excerpt || null,
       durationMs: finishedAt.getTime() - startedAt.getTime(),
       outcome: classify(statusCode) === 'success' ? 'success' : 'failure',
     });

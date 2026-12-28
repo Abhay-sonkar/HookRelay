@@ -1,46 +1,30 @@
 # HookRelay
 
-A webhook delivery engine. Status: Phase 7 (failure tests and load scripts). Previously Phase 6 (SSRF guard, endpoint and API key APIs). Not independently reviewed.. Delivery is not built yet.
+A webhook delivery engine built with TypeScript, Fastify and PostgreSQL.
 
-## Run with Docker
-    docker compose up --build
-    curl.exe http://localhost:3000/health/ready
+```mermaid
+flowchart LR
+  C[Client] -->|event + API key| A[API]
+  A -->|event + outbox, one transaction| P[(PostgreSQL)]
+  W[Worker] <-->|fan-out, lease, record| P
+  W -->|signed POST| R[Receiver]
+  D[Inspector UI] --> A
+```
 
-## Develop locally (PowerShell)
-    npm ci
-    copy .env.example .env
-    docker compose up -d postgres
-    npm run dev:api
-    npm run dev:worker    # second terminal
+## Guarantees
+- An accepted event (202) is committed together with its outbox row.
+- Delivery is at-least-once. Receivers must deduplicate by event ID.
+- Retries with full jitter and Retry-After, then dead-letter and manual replay.
 
-## Check
-    npm run typecheck
-    npm test
+## Limits
+No rate limiting, no roles, no network egress firewall, no independent security review.
+No ordering guarantee. Not run in production.
 
-## Database
-    docker compose up -d postgres
-    npm run db:migrate
-    npm run db:seed
-    npm run test:integration
+## Demo stack (local only)
+Put ENDPOINT_ENCRYPTION_KEY (64 hex characters) in `.env`, then:
 
-## Send an event (PowerShell)
-    curl.exe -i http://localhost:3000/api/v1/events -H "Authorization: Bearer YOUR_KEY" -H "Idempotency-Key: order-1" -H "Content-Type: application/json" --data-binary "@examples/event.json"
+    docker compose -f docker-compose.full.yml up --build
 
-## Delivery demo (four terminals)
-Add ENDPOINT_ENCRYPTION_KEY to .env first.
-
-    npm run db:seed:endpoint          # copy the secret
-    npm run receiver -- SECRET 200    # terminal 1
-    npm run dev:api                   # terminal 2
-    npm run dev:worker                # terminal 3
-    # terminal 4: send an event with a NEW Idempotency-Key
-
-## Deliveries API (same Authorization header)
-    GET  /api/v1/deliveries?limit=20&cursor=ID
-    GET  /api/v1/deliveries/:id/attempts
-    POST /api/v1/deliveries/:id/replay
-
-## Endpoints and keys (same Authorization header)
-    POST/GET /api/v1/endpoints        GET/PATCH /api/v1/endpoints/:id
-    POST/GET /api/v1/api-keys         DELETE /api/v1/api-keys/:id
-See docs/threat-model.md for what the SSRF guard does and does not cover.
+The API key is printed by the `setup` service. See [docs/development.md](docs/development.md),
+[docs/demo-script.md](docs/demo-script.md), [docs/threat-model.md](docs/threat-model.md)
+and [docs/benchmarks.md](docs/benchmarks.md).

@@ -17,10 +17,18 @@ export async function postWebhook(
     dispatcher: allowPrivate ? open : guarded,
     signal: AbortSignal.timeout(timeoutMs),
   });
-  await response.body.dump();
+  // Keep a short excerpt for debugging. A broken body must not undo a received status.
+  let excerpt = '';
+  try {
+    for await (const chunk of response.body) {
+      excerpt += String(chunk);
+      if (excerpt.length >= 500) break;
+    }
+  } catch { /* status already received */ }
   const retryAfter = response.headers['retry-after'];
   return {
     statusCode: response.statusCode,
+    excerpt: excerpt.slice(0, 500).replaceAll('\0', ''), // Postgres text rejects NUL
     retryAfter: typeof retryAfter === 'string' ? retryAfter : null,
   };
 }
