@@ -24,11 +24,15 @@ services:
       retries: 10
 
   api:
+    build: .
+    env_file: .env
     <<: *app
     ports:
       - "127.0.0.1:3000:3000"
 
   worker:
+    build: .
+    env_file: .env
     <<: *app
     command: ["node", "dist/worker.js"]
 
