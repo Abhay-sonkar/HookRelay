@@ -91,7 +91,7 @@ describe('real worker processes', () => {
 
     mode = '200';
     // Expire the lease now instead of waiting for it
-    await pool.query("UPDATE deliveries SET locked_until = now() - interval '1 second'");
+    await pool.query("UPDATE deliveries SET next_attempt_at = now() - interval '1 second'");
     startWorker();
     await until(async () => (await delivered()) === 1);
     expect(received).toEqual([stuck!.id, stuck!.id]);

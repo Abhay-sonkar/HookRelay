@@ -81,7 +81,7 @@ describe('fan-out and delivery', () => {
     await setup('200');
     await fanOut(db);
     const old = (await claim(db))!;
-    await pool.query("UPDATE deliveries SET locked_until = now() - interval '1 second'");
+    await pool.query("UPDATE deliveries SET next_attempt_at = now() - interval '1 second'");
     const fresh = (await claim(db))!;
     expect(await deliver(db, KEY, old, CONFIG)).toBe('stale');
     expect(await deliver(db, KEY, fresh, CONFIG)).toBe('delivered');

@@ -13,10 +13,12 @@ Keys currently live as long as their event. Retention is undecided.
 ## Delivery
 At-least-once: a crash after sending but before recording causes a resend.
 A lease token stops a stale worker overwriting a newer result.
-Fixed 30 s retry, 5 attempts, then dead_lettered. Backoff and failure classes come later.
 
-## Retries (replaces the fixed 30 s / 5 attempts)
+## Retries
 Retry 408, 425, 429, 5xx, timeouts and network errors. Other 3xx and 4xx are dead-lettered.
 Full jitter backoff, Retry-After honoured up to a cap, 8 attempts per run.
 Replay resets run_attempts only, so attempt history and numbering continue.
 Replays are only logged; there is no audit table.
+
+## Input limits
+Event data with NUL characters or nesting deeper than 32 levels is rejected with 422.

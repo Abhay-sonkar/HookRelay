@@ -21,7 +21,7 @@ SELECT attempts_count, count(*) FROM deliveries GROUP BY 1 ORDER BY 1;
 BEGIN;
 EXPLAIN ANALYZE
 SELECT * FROM deliveries
-WHERE (status IN ('queued','retry_scheduled') AND next_attempt_at <= now())
-   OR (status = 'processing' AND locked_until < now())
+WHERE status IN ('queued','retry_scheduled','processing') AND next_attempt_at <= now()
+  AND EXISTS (SELECT 1 FROM endpoints WHERE endpoints.id = deliveries.endpoint_id AND endpoints.status = 'active')
 ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED;
 ROLLBACK;

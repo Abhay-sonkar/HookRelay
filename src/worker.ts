@@ -36,14 +36,14 @@ async function loop(step: () => Promise<boolean>) {
 }
 
 async function deliverNext() {
-  const delivery = await claim(db);
+  const delivery = await claim(db, env.DELIVERY_MAX_ATTEMPTS);
   if (!delivery) return false;
   const result = await deliver(db, env.ENDPOINT_ENCRYPTION_KEY, delivery, retry);
   log.info({
     tenant_id: delivery.tenantId,
     event_id: delivery.eventId,
     delivery_id: delivery.id,
-    attempt_number: delivery.attemptsCount + 1,
+    attempt_number: delivery.attemptsCount,
     result,
   }, 'delivery attempt finished');
   return true;

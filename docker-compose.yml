@@ -23,10 +23,18 @@ services:
       interval: 3s
       retries: 10
 
+  migrate:
+    <<: *app
+    env_file: .env
+    command: ["node", "dist/db/migrate.js"]
+
   api:
     build: .
     env_file: .env
     <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:3000:3000"
 
@@ -35,6 +43,9 @@ services:
     env_file: .env
     <<: *app
     command: ["node", "dist/worker.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   pgdata:

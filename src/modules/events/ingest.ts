@@ -4,11 +4,27 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { z } from 'zod';
 import { events, outboxMessages } from '../../db/schema.js';
 
+// Iterative, so the check itself cannot overflow the stack
+function isStorable(root: unknown, maxDepth = 32): boolean {
+  const stack: [unknown, number][] = [[root, 0]];
+  while (stack.length > 0) {
+    const [value, depth] = stack.pop()!;
+    if (typeof value === 'string' && value.includes('\0')) return false;
+    if (value === null || typeof value !== 'object') continue;
+    if (depth >= maxDepth) return false;
+    for (const [k, v] of Object.entries(value)) {
+      if (k.includes('\0')) return false;
+      stack.push([v, depth + 1]);
+    }
+  }
+  return true;
+}
+
 export const eventBody = z.strictObject({
   type: z.string().min(1).max(100),
   occurredAt: z.iso.datetime({ offset: true }).optional(),
   data: z.record(z.string(), z.unknown()),
-});
+}).refine(isStorable, 'NUL characters or nesting deeper than 32 levels');
 export type EventBody = z.infer<typeof eventBody>;
 
 // Sort object keys so the same data in a different order gives the same hash

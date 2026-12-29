@@ -15,6 +15,13 @@
       "when": 1797883956311,
       "tag": "0001_brief_hellfire_club",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798518692458,
+      "tag": "0002_burly_captain_midlands",
+      "breakpoints": true
     }
   ]
 }

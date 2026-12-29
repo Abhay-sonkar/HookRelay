@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { deliveries, deliveryAttempts, endpoints, events } from '../db/schema.js';
 import { classify, decide, type Result, type RetryConfig } from '../modules/deliveries/retry.js';
@@ -10,22 +10,39 @@ import { decryptSecret, sign } from '../modules/security/crypto.js';
 const after = (seconds: number) => sql`now() + make_interval(secs => ${seconds})`;
 
 // Short transaction: pick one due delivery and lease it
-export function claim(db: NodePgDatabase) {
+export function claim(db: NodePgDatabase, maxAttempts = 8) {
   return db.transaction(async (tx) => {
     const [due] = await tx.select().from(deliveries)
-      .where(or(
-        and(inArray(deliveries.status, ['queued', 'retry_scheduled']), lte(deliveries.nextAttemptAt, sql`now()`)),
-        and(eq(deliveries.status, 'processing'), lt(deliveries.lockedUntil, sql`now()`)),
+      .where(and(
+        // For a processing row, nextAttemptAt is the time its lease expires
+        inArray(deliveries.status, ['queued', 'retry_scheduled', 'processing']),
+        lte(deliveries.nextAttemptAt, sql`now()`),
+        // Paused endpoints keep their deliveries waiting
+        sql`EXISTS (SELECT 1 FROM ${endpoints} WHERE ${endpoints.id} = ${deliveries.endpointId}
+          AND ${endpoints.status} = 'active')`,
       ))
       .orderBy(asc(deliveries.nextAttemptAt))
       .limit(1)
       .for('update', { skipLocked: true });
     if (!due) return null;
 
+    // The lease expired on the last allowed attempt: stop retrying
+    if (due.status === 'processing' && due.runAttempts >= maxAttempts) {
+      await tx.update(deliveries)
+        .set({ status: 'dead_lettered', lockToken: null, lockedUntil: null, updatedAt: sql`now()` })
+        .where(eq(deliveries.id, due.id));
+      return null;
+    }
+
+    const lease = after(Math.ceil(due.timeoutMs / 1000) + 30);
     const [leased] = await tx.update(deliveries).set({
       status: 'processing',
       lockToken: randomUUID(),
-      lockedUntil: after(Math.ceil(due.timeoutMs / 1000) + 30),
+      lockedUntil: lease,
+      nextAttemptAt: lease,
+      // Counted before sending, so a crash still uses up an attempt
+      attemptsCount: sql`${deliveries.attemptsCount} + 1`,
+      runAttempts: sql`${deliveries.runAttempts} + 1`,
       updatedAt: sql`now()`,
     }).where(eq(deliveries.id, due.id)).returning();
     return leased!;
@@ -43,7 +60,8 @@ async function send(
     id: event!.id, type: event!.eventType, occurredAt: event!.occurredAt, data: event!.payload,
   });
   const timestamp = Math.floor(Date.now() / 1000);
-  return postWebhook(d.endpointUrl, {
+  // Current URL, so a replay reaches the fixed address
+  return postWebhook(endpoint!.url, {
     'content-type': 'application/json',
     'x-hookrelay-delivery': d.id,
     'x-hookrelay-timestamp': String(timestamp),
@@ -65,16 +83,14 @@ export async function deliver(db: NodePgDatabase, key: string, d: Claimed,
   }
   const finishedAt = new Date();
   const { statusCode } = result;
-  const attemptNumber = d.attemptsCount + 1;
+  const attemptNumber = d.attemptsCount;
   const { status, delayMs } = errorCode === 'BLOCKED_DESTINATION'
     ? { status: 'dead_lettered' as const, delayMs: 0 } // never retried
-    : decide(result, d.runAttempts + 1, config, finishedAt.getTime(), Math.random());
+    : decide(result, d.runAttempts, config, finishedAt.getTime(), Math.random());
 
   return db.transaction(async (tx) => {
     const updated = await tx.update(deliveries).set({
       status,
-      attemptsCount: attemptNumber,
-      runAttempts: d.runAttempts + 1,
       nextAttemptAt: after(delayMs / 1000),
       lockToken: null,
       lockedUntil: null,

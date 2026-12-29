@@ -102,8 +102,7 @@ export const deliveries = pgTable('deliveries', {
   }),
   uniqueIndex('deliveries_event_endpoint_uq').on(t.eventId, t.endpointId),
   index('deliveries_due_idx').on(t.nextAttemptAt)
-    .where(sql`${t.status} IN ('queued','retry_scheduled')`),
-  index('deliveries_lease_idx').on(t.lockedUntil).where(sql`${t.status} = 'processing'`),
+    .where(sql`${t.status} IN ('queued','retry_scheduled','processing')`),
   index('deliveries_tenant_created_idx').on(t.tenantId, t.createdAt.desc(), t.id.desc()),
   check('deliveries_attempts_nonneg', sql`${t.attemptsCount} >= 0`),
   check('deliveries_status_valid', sql`${t.status} IN
