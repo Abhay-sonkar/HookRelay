@@ -29,3 +29,18 @@ The API key is printed by the `setup` service. See [docs/architecture.md](docs/a
 [docs/development.md](docs/development.md),
 [docs/demo-script.md](docs/demo-script.md), [docs/threat-model.md](docs/threat-model.md)
 and [docs/benchmarks.md](docs/benchmarks.md).
+
+## Benchmarks
+
+Light baseline on one laptop (Windows, Docker Desktop with 8 CPUs): API and worker
+in dev mode, PostgreSQL in Docker, local test receiver.
+Load: 5 events/s for 30 s (k6 2.4.0, `load-tests/ingestion.js`).
+
+| Metric | Result |
+|---|---|
+| Events accepted (202) | 151 / 151 |
+| Delivered on first attempt | 151 / 151 |
+| API latency, median / p95 | 22 ms / 61 ms |
+| Accepted to delivered, p50 / p95 / p99 | 0.63 s / 0.98 s / 1.22 s |
+
+This was not a capacity test; throughput matched the offered load.
