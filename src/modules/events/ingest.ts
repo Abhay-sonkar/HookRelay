@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { z } from 'zod';
-import { events, outboxMessages } from '../../db/schema.js';
+import { events } from '../../db/schema.js';
 
 // Iterative, so the check itself cannot overflow the stack
 function isStorable(root: unknown, maxDepth = 32): boolean {
@@ -41,29 +41,22 @@ export async function ingestEvent(
   db: NodePgDatabase, tenantId: string, idempotencyKey: string, body: EventBody,
 ) {
   const payloadHash = createHash('sha256').update(canonical(body)).digest('hex');
-
-  return db.transaction(async (tx) => {
-    const [created] = await tx.insert(events).values({
-      tenantId,
-      idempotencyKey,
-      payloadHash,
-      eventType: body.type,
-      payload: body.data,
-      occurredAt: body.occurredAt ? new Date(body.occurredAt) : new Date(),
-    })
-      .onConflictDoNothing({ target: [events.tenantId, events.idempotencyKey] })
-      .returning({ id: events.id });
-
-    if (created) {
-      await tx.insert(outboxMessages).values({ tenantId, eventId: created.id });
-      return { kind: 'created' as const, id: created.id };
-    }
-
-    const [existing] = await tx.select({ id: events.id, payloadHash: events.payloadHash })
-      .from(events)
-      .where(and(eq(events.tenantId, tenantId), eq(events.idempotencyKey, idempotencyKey)));
-    return existing!.payloadHash === payloadHash
-      ? { kind: 'duplicate' as const, id: existing!.id }
-      : { kind: 'conflict' as const };
-  });
+  const occurredAt = (body.occurredAt ? new Date(body.occurredAt) : new Date()).toISOString();
+  const { rows } = await db.execute(sql`
+    WITH inserted AS (
+      INSERT INTO events (tenant_id, idempotency_key, payload_hash, event_type, payload, occurred_at)
+      VALUES (${tenantId}, ${idempotencyKey}, ${payloadHash}, ${body.type},
+        ${JSON.stringify(body.data)}::jsonb, ${occurredAt}::timestamptz)
+      ON CONFLICT (tenant_id, idempotency_key) DO NOTHING RETURNING id
+    )
+    INSERT INTO outbox_messages (tenant_id, event_id)
+    SELECT ${tenantId}, id FROM inserted RETURNING event_id AS id
+  `);
+  const created = rows[0] as { id: string } | undefined;
+  if (created) return { kind: 'created' as const, id: created.id };
+  const [existing] = await db.select({ id: events.id, payloadHash: events.payloadHash }).from(events)
+    .where(and(eq(events.tenantId, tenantId), eq(events.idempotencyKey, idempotencyKey)));
+  return existing!.payloadHash === payloadHash
+    ? { kind: 'duplicate' as const, id: existing!.id }
+    : { kind: 'conflict' as const };
 }
