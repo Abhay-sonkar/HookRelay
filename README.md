@@ -44,3 +44,13 @@ Load: 5 events/s for 30 s (k6 2.4.0, `load-tests/ingestion.js`).
 | Accepted to delivered, p50 / p95 / p99 | 0.63 s / 0.98 s / 1.22 s |
 
 This was not a capacity test; throughput matched the offered load.
+
+## Fan-out bottleneck (100 events/s for 60 s)
+Single Windows laptop, PostgreSQL in Docker, local receiver, worker concurrency 10.
+
+| | Before | After |
+|---|---|---|
+| Fan-out wait p95 | 35-59 s | 0.49 s |
+
+Cause: fan-out ran several queries per event, 10 events per transaction.
+Fix: one set-based SQL statement handling up to 100 events.
